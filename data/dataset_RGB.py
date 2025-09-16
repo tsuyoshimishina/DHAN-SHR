@@ -2,6 +2,7 @@ import os
 import random
 import albumentations as A
 import numpy as np
+import torch
 import torchvision.transforms.functional as F
 from PIL import Image
 from torch.utils.data import Dataset
@@ -114,20 +115,33 @@ class DataLoaderVal(Dataset):
         super(DataLoaderVal, self).__init__()
 
         inp_files = sorted(os.listdir(os.path.join(rgb_dir, inp)))
-        tar_files = sorted(os.listdir(os.path.join(rgb_dir, target)))
-
         self.inp_filenames = [os.path.join(rgb_dir, inp, x) for x in inp_files if is_image_file(x)]
-        self.tar_filenames = [os.path.join(rgb_dir, target, x) for x in tar_files if is_image_file(x)]
+
+        # Check if target directory exists for inference-only mode
+        target_dir = os.path.join(rgb_dir, target)
+        self.has_target = os.path.exists(target_dir)
+
+        if self.has_target:
+            tar_files = sorted(os.listdir(target_dir))
+            self.tar_filenames = [os.path.join(rgb_dir, target, x) for x in tar_files if is_image_file(x)]
+            self.sizex = len(self.tar_filenames)  # get the size of target
+        else:
+            self.tar_filenames = []
+            self.sizex = len(self.inp_filenames)  # get the size of input
 
         self.img_options = img_options
-        self.sizex = len(self.tar_filenames)  # get the size of target
 
-        self.transform = A.Compose([
-            A.Resize(height=img_options['h'], width=img_options['w']), ],
-            additional_targets={
-                'target': 'image',
-            }
-        )
+        if self.has_target:
+            self.transform = A.Compose([
+                A.Resize(height=img_options['h'], width=img_options['w']), ],
+                additional_targets={
+                    'target': 'image',
+                }
+            )
+        else:
+            self.transform = A.Compose([
+                A.Resize(height=img_options['h'], width=img_options['w']), ]
+            )
 
     def __len__(self):
         return self.sizex
@@ -136,23 +150,33 @@ class DataLoaderVal(Dataset):
         index_ = index % self.sizex
 
         inp_path = self.inp_filenames[index_]
-        tar_path = self.tar_filenames[index_]
-
         inp_img = Image.open(inp_path).convert('RGB')
-        tar_img = Image.open(tar_path).convert('RGB')
-
         inp_img = np.array(inp_img)
-        tar_img = np.array(tar_img)
 
-        if not self.img_options['ori']:
-            transformed = self.transform(image=inp_img, target=tar_img)
+        if self.has_target:
+            tar_path = self.tar_filenames[index_]
+            tar_img = Image.open(tar_path).convert('RGB')
+            tar_img = np.array(tar_img)
 
-            inp_img = transformed['image']
-            tar_img = transformed['target']
+            if not self.img_options['ori']:
+                transformed = self.transform(image=inp_img, target=tar_img)
+                inp_img = transformed['image']
+                tar_img = transformed['target']
 
-        inp_img = F.to_tensor(inp_img)
-        tar_img = F.to_tensor(tar_img)
+            inp_img = F.to_tensor(inp_img)
+            tar_img = F.to_tensor(tar_img)
+            filename = os.path.basename(tar_path)
 
-        filename = os.path.basename(tar_path)
+            return inp_img, tar_img, filename
+        else:
+            if not self.img_options['ori']:
+                transformed = self.transform(image=inp_img)
+                inp_img = transformed['image']
 
-        return inp_img, tar_img, filename
+            inp_img = F.to_tensor(inp_img)
+            filename = os.path.basename(inp_path)
+
+            # Return dummy tensor with same shape as input for compatibility
+            dummy_target = torch.zeros_like(inp_img)
+
+            return inp_img, dummy_target, filename

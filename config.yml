@@ -25,7 +25,7 @@ TRAINING:
   LOG_FILE: 'training.txt'
 
 TESTING:
-  WEIGHT: './checkpoints/latest.pth'
+  WEIGHT: './checkpoints/model.pth'
   TEST_DIR: './dataset/test/'     # path to testing data
   ORI: True
   SAVE_IMAGES: True
